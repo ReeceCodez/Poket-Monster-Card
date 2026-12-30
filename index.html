@@ -1,0 +1,302 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Card Deck Forge</title>
+  <style>
+    :root { --bg: #0f1115; --panel: #181b22; --text: #eef1f6; --muted: #9aa3b2; --accent: #4f8cff; --fun: #8b5cf6; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font-family: system-ui, sans-serif; background: var(--bg); color: var(--text); padding: 14px; }
+    .app { max-width: 1000px; margin: 0 auto; display: grid; gap: 14px; }
+    .panel { background: var(--panel); border-radius: 12px; padding: 14px; }
+    .grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    input, select, textarea, button, .file-btn {
+      width: 100%; padding: 10px; border-radius: 8px; border: 1px solid #2c3240;
+      background: #11141a; color: var(--text); font: inherit; font-size: 14px;
+    }
+    button, .file-btn { background: var(--accent); border: none; font-weight: 600; cursor: pointer; text-align: center; display: block; }
+    button.fun { background: var(--fun); }
+    button.secondary, .file-btn.secondary { background: #262c3a; }
+    .full { grid-column: 1 / -1; }
+    .stats { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 13px; margin-top: 10px; }
+
+    /* Live 3-card preview strip + deck rows of 3 */
+    .section-title { font-size: 13px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: .04em; margin: 0 0 8px; }
+    .row-of-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+    .deck-groups { display: grid; gap: 14px; }
+    .deck-pack { background: #14171f; border: 1px solid #262c3a; border-radius: 12px; padding: 10px; }
+    .pack-label { font-size: 12px; color: var(--muted); margin-bottom: 8px; display: flex; justify-content: space-between; }
+
+    .card {
+      background: #12151c; border: 1.5px solid #353d50; border-radius: 10px; padding: 8px;
+      display: flex; flex-direction: column; gap: 5px; min-height: 215px; overflow: hidden;
+    }
+    .card.preview-card { border-color: var(--accent); }
+    .card-top { display: flex; justify-content: space-between; align-items: center; gap: 4px; font-weight: 700; font-size: 12px; }
+    .card-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .cost-pill { background: #262c3a; padding: 2px 6px; border-radius: 999px; font-size: 11px; flex-shrink: 0; }
+    .card-art {
+      width: 100%; aspect-ratio: 4 / 3; background: #1b202b; border: 1px dashed #343c4e;
+      border-radius: 6px; display: flex; align-items: center; justify-content: center;
+      overflow: hidden; color: var(--muted); font-size: 11px; text-align: center; padding: 4px;
+    }
+    .card-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .muted { color: var(--muted); font-size: 11px; }
+    .effect-text { font-size: 11px; line-height: 1.3; flex: 1; }
+    .remove-btn { padding: 5px; font-size: 11px; margin-top: 4px; }
+
+    @media print {
+      body { background: #fff; color: #000; padding: 0; }
+      .no-print { display: none !important; }
+      .deck-pack { border: none; padding: 0; background: none; page-break-after: always; }
+      .deck-pack:last-child { page-break-after: auto; }
+      .pack-label { color: #000; }
+      .card { background: #fff; border: 1.5px solid #000; color: #000; break-inside: avoid; }
+      .card-art { border: 1px solid #888; background: #f4f4f4; }
+      .cost-pill { background: #eee; color: #000; }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <div class="panel no-print">
+      <h1 style="margin:0 0 10px;">Card Deck Forge</h1>
+      <form id="cardForm" class="grid">
+        <input id="name" placeholder="Card name" required />
+        <input id="cost" type="number" min="0" value="1" placeholder="Cost" />
+        <input id="power" type="number" min="0" value="2" placeholder="ATK" />
+        <input id="toughness" type="number" min="0" value="2" placeholder="DEF" />
+        <select id="rarity">
+          <option>Common</option>
+          <option>Rare</option>
+          <option>Epic</option>
+          <option>Mythic</option>
+        </select>
+        <input id="copies" type="number" min="1" max="10" value="1" placeholder="Copies" />
+        <label class="file-btn secondary full">
+          <span id="imgLabel">+ Upload Card Image</span>
+          <input id="imageInput" type="file" accept="image/*" hidden />
+        </label>
+        <textarea id="effect" rows="2" class="full" placeholder="Effect text..."></textarea>
+        <button type="submit">Add Card</button>
+        <button type="button" class="fun" id="randomBtn">Random Funny Card</button>
+        <button type="button" class="secondary" id="printBtn">Print Sheet</button>
+        <button type="button" class="secondary" id="exportBtn">Export JSON</button>
+        <label class="file-btn secondary full">
+          Import JSON <input id="importFile" type="file" accept="application/json" hidden />
+        </label>
+      </form>
+      <div class="stats" id="stats"></div>
+    </div>
+
+    <div class="panel no-print">
+      <div class="section-title">Live 3-Card Preview (Current + Next 2)</div>
+      <div class="row-of-3" id="previewRow"></div>
+    </div>
+
+    <div class="deck-groups" id="deck"></div>
+  </div>
+
+  <script>
+    const KEY = "card_deck_forge_v2";
+    let cards = JSON.parse(localStorage.getItem(KEY) || "[]");
+    let currentImage = "";
+    const $ = (id) => document.getElementById(id);
+
+    const PREFIXES = [
+      "Feral", "Slightly Damp", "Radioactive", "Suspicious", "Unemployed",
+      "Turbo", "Cursed", "Ultra-Wide", "Crispy", "Aggressive", "Sleep-Deprived"
+    ];
+    const NOUNS = [
+      "Meal Deal", "Pigeon", "Wheelie Bin", "Traffic Cone", "Goblin",
+      "Shopping Trolley", "Toaster", "Nugget", "Grandad", "Lawnmower", "Bean Tin"
+    ];
+    const EFFECTS = [
+      "When played, your opponent must compliment your haircut or lose 2 HP.",
+      "Deals +2 ATK if played while holding a snack in real life.",
+      "If destroyed, yell 'LAG!' and return this card to your hand once.",
+      "Steals 1 energy from the player who blinked most recently.",
+      "Cannot be blocked by anything with a sensible name.",
+      "Flip a coin. Heads: +3 ATK. Tails: attacks its own teammate by mistake.",
+      "Opponent skips their next draw unless they do 3 squats.",
+      "Gains +1 DEF for every card currently in your discard pile.",
+      "At the end of your turn, swaps places with a random card on the board.",
+      "Immune to spells. Weak to mild criticism."
+    ];
+    const RARITIES = ["Common", "Common", "Rare", "Rare", "Epic", "Mythic"];
+    const pick = (arr) => arr[Math.floor(Math.random() * arr.length)];
+
+    function escapeHtml(str) {
+      return String(str).replace(/[&<>"']/g, m => ({ "&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;" }[m]));
+    }
+
+    function cardHTML(c, { isPreview = false, showRemove = false } = {}) {
+      const art = c.image
+        ? `<img src="${c.image}" alt="" />`
+        : `<span>No image</span>`;
+      return `
+        <div class="card ${isPreview ? "preview-card" : ""}">
+          <div class="card-top">
+            <span class="card-name">${escapeHtml(c.name || "Untitled Card")}</span>
+            <span class="cost-pill">${Number(c.cost || 0)}</span>
+          </div>
+          <div class="card-art">${art}</div>
+          <div class="muted">${escapeHtml(c.rarity || "Common")} · ${Number(c.power || 0)}/${Number(c.toughness || 0)}</div>
+          <div class="effect-text">${escapeHtml(c.effect || "No effect")}</div>
+          ${showRemove ? `<button type="button" class="secondary remove-btn no-print" onclick="removeCard(${c.idx})">Remove</button>` : ""}
+        </div>
+      `;
+    }
+
+    function expandedCards() {
+      return cards.flatMap((c, idx) => Array.from({ length: c.copies }, (_, copy) => ({ ...c, idx, copy })));
+    }
+
+    function getDraftCard() {
+      return {
+        name: $("name").value.trim() || "New Card",
+        cost: Number($("cost").value || 0),
+        power: Number($("power").value || 0),
+        toughness: Number($("toughness").value || 0),
+        rarity: $("rarity").value,
+        effect: $("effect").value.trim(),
+        image: currentImage
+      };
+    }
+
+    function renderPreview() {
+      const all = expandedCards();
+      const previewItems = [getDraftCard(), ...all.slice(-2).reverse()];
+      while (previewItems.length < 3) {
+        previewItems.push({ name: "Empty Slot", cost: 0, power: 0, toughness: 0, rarity: "Common", effect: "Add a card to fill", image: "" });
+      }
+      $("previewRow").innerHTML = previewItems.slice(0, 3).map((c, i) => cardHTML(c, { isPreview: i === 0 })).join("");
+    }
+
+    function render() {
+      const all = expandedCards();
+      const total = all.length;
+      const avgCost = total ? (all.reduce((s, c) => s + c.cost, 0) / total).toFixed(2) : "0.00";
+      const counts = all.reduce((m, c) => ((m[c.rarity] = (m[c.rarity] || 0) + 1), m), {});
+      $("stats").textContent = `Total: ${total} | Sets of 3: ${Math.ceil(total / 3)} | Avg Cost: ${avgCost} | ` +
+        Object.entries(counts).map(([k, v]) => `${k}: ${v}`).join(" · ");
+
+      const packs = [];
+      for (let i = 0; i < all.length; i += 3) {
+        packs.push(all.slice(i, i + 3));
+      }
+
+      $("deck").innerHTML = packs.map((group, pIdx) => `
+        <div class="deck-pack">
+          <div class="pack-label"><span>Deck Set #${pIdx + 1}</span><span>${group.length}/3 cards</span></div>
+          <div class="row-of-3">
+            ${group.map(c => cardHTML(c, { showRemove: true })).join("")}
+          </div>
+        </div>
+      `).join("");
+
+      renderPreview();
+    }
+
+    function save() {
+      try {
+        localStorage.setItem(KEY, JSON.stringify(cards));
+      } catch (err) {
+        alert("Storage full — export your JSON or use smaller images.");
+      }
+      render();
+    }
+
+    function removeCard(idx) {
+      cards.splice(idx, 1);
+      save();
+    }
+
+    function fillRandomCard() {
+      const rarity = pick(RARITIES);
+      const tier = { Common: 1, Rare: 2, Epic: 3, Mythic: 4 }[rarity];
+      const cost = Math.min(10, Math.max(1, tier + Math.floor(Math.random() * 3)));
+      $("name").value = `${pick(PREFIXES)} ${pick(NOUNS)}`;
+      $("cost").value = cost;
+      $("power").value = cost + Math.floor(Math.random() * 3);
+      $("toughness").value = Math.max(1, cost + Math.floor(Math.random() * 3) - 1);
+      $("rarity").value = rarity;
+      $("copies").value = 1;
+      $("effect").value = pick(EFFECTS);
+      renderPreview();
+    }
+
+    function resizeImage(file) {
+      return new Promise((resolve) => {
+        const reader = new FileReader();
+        reader.onload = () => {
+          const img = new Image();
+          img.onload = () => {
+            const maxW = 360;
+            const scale = Math.min(1, maxW / img.width);
+            const canvas = document.createElement("canvas");
+            canvas.width = Math.round(img.width * scale);
+            canvas.height = Math.round(img.height * scale);
+            canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+            resolve(canvas.toDataURL("image/jpeg", 0.78));
+          };
+          img.src = reader.result;
+        };
+        reader.readAsDataURL(file);
+      });
+    }
+
+    $("imageInput").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      currentImage = await resizeImage(file);
+      $("imgLabel").textContent = `Image ready: ${file.name}`;
+      renderPreview();
+    });
+
+    ["name", "cost", "power", "toughness", "rarity", "effect"].forEach((id) => {
+      $(id).addEventListener("input", renderPreview);
+      $(id).addEventListener("change", renderPreview);
+    });
+
+    $("randomBtn").addEventListener("click", fillRandomCard);
+
+    $("cardForm").addEventListener("submit", (e) => {
+      e.preventDefault();
+      cards.push({
+        name: $("name").value.trim(),
+        cost: Number($("cost").value || 0),
+        power: Number($("power").value || 0),
+        toughness: Number($("toughness").value || 0),
+        rarity: $("rarity").value,
+        copies: Math.max(1, Number($("copies").value || 1)),
+        effect: $("effect").value.trim(),
+        image: currentImage
+      });
+      e.target.reset();
+      $("copies").value = 1;
+      currentImage = "";
+      $("imgLabel").textContent = "+ Upload Card Image";
+      save();
+    });
+
+    $("printBtn").addEventListener("click", () => window.print());
+    $("exportBtn").addEventListener("click", () => {
+      const blob = new Blob([JSON.stringify(cards, null, 2)], { type: "application/json" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "deck.json";
+      a.click();
+    });
+    $("importFile").addEventListener("change", async (e) => {
+      const file = e.target.files[0];
+      if (!file) return;
+      cards = JSON.parse(await file.text());
+      save();
+    });
+
+    render();
+  </script>
+</body>
+</html>
